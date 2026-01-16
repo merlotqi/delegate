@@ -1,0 +1,32 @@
+lambda_example
+functional_example
+class_example
+
+# *
+# !*.*
+
+*.o
+*.obj
+*.exe
+*.out
+*.app
+
+# VS Code
+.vscode/
+
+# Visual Studio
+.vs/
+*.sln
+*.vcxproj
+*.user
+
+# CLion / JetBrains
+.idea/
+cmake-build-*/
+
+.DS_Store
+Thumbs.db
+
+*.log
+*.bak
+*.swp
