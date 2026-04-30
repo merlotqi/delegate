@@ -6,7 +6,6 @@
 #include <memory>
 #include <mutex>
 #include <type_traits>
-#include <stdexcept>
 #include <vector>
 
 template <typename>
@@ -168,9 +167,7 @@ class Delegate<ReturnType(Args...)> {
     ErrorHandler handler;
     {
       std::lock_guard<std::mutex> lock(mutex_);
-      callbacks_.erase(
-          std::remove_if(callbacks_.begin(), callbacks_.end(), [](const CallbackWrapper& cw) { return !cw.isAlive(); }),
-          callbacks_.end());
+      cleanup_expired();
       snapshot = callbacks_;
       handler = errorHandler_;
     }
@@ -244,9 +241,10 @@ class Delegate<ReturnType(Args...)> {
     return callbacks_.empty();
   }
 
-  bool contains(Handle handle) const {
+  bool contains(Handle handle) {
     if (handle == InvalidHandle) return false;
     std::lock_guard<std::mutex> lock(mutex_);
+    cleanup_expired();
     return std::any_of(callbacks_.begin(), callbacks_.end(),
                        [handle](const CallbackWrapper& cw) { return cw.handle == handle; });
   }
