@@ -6,6 +6,7 @@
 #include <memory>
 #include <mutex>
 #include <type_traits>
+#include <stdexcept>
 #include <vector>
 
 template <typename>
@@ -41,6 +42,14 @@ class Delegate<ReturnType(Args...)> {
   inline static std::atomic<Handle> nextHandle_{1};
 
   Handle generateHandle() { return nextHandle_.fetch_add(1, std::memory_order_relaxed); }
+
+  // Caller must hold mutex_.
+  void cleanup_expired() {
+    callbacks_.erase(
+        std::remove_if(callbacks_.begin(), callbacks_.end(),
+                       [](const CallbackWrapper& cw) { return !cw.isAlive(); }),
+        callbacks_.end());
+  }
 
   template <typename T, typename M>
   static void get_method_info(M method, const void*& outPtr, size_t& outSize) {
@@ -224,13 +233,22 @@ class Delegate<ReturnType(Args...)> {
     return *this;
   }
 
-  size_t size() const {
+  size_t size() {
     std::lock_guard<std::mutex> lock(mutex_);
+    cleanup_expired();
     return callbacks_.size();
   }
-  bool empty() const {
+  bool empty() {
     std::lock_guard<std::mutex> lock(mutex_);
+    cleanup_expired();
     return callbacks_.empty();
+  }
+
+  bool contains(Handle handle) const {
+    if (handle == InvalidHandle) return false;
+    std::lock_guard<std::mutex> lock(mutex_);
+    return std::any_of(callbacks_.begin(), callbacks_.end(),
+                       [handle](const CallbackWrapper& cw) { return cw.handle == handle; });
   }
 
   void set_error_handler(ErrorHandler handler) {
