@@ -97,14 +97,13 @@ class Delegate<ReturnType(Args...)> {
     return h;
   }
 
-  bool remove(Handle& handle) {
+  bool remove(Handle handle) {
     if (handle == InvalidHandle) return false;
     std::lock_guard<std::mutex> lock(mutex_);
     auto it = std::remove_if(callbacks_.begin(), callbacks_.end(),
                              [handle](const CallbackWrapper& cw) { return cw.handle == handle; });
     bool found = (it != callbacks_.end());
     callbacks_.erase(it, callbacks_.end());
-    handle = InvalidHandle;
     return found;
   }
 
