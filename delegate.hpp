@@ -16,6 +16,7 @@ class Delegate<ReturnType(Args...)> {
  public:
   using Handle = uint64_t;
   static constexpr Handle InvalidHandle = 0;
+  using ErrorHandler = std::function<void(const std::exception_ptr&)>;
 
  private:
   struct CallbackWrapper {
@@ -36,6 +37,7 @@ class Delegate<ReturnType(Args...)> {
 
   mutable std::mutex mutex_;
   std::vector<CallbackWrapper> callbacks_;
+  ErrorHandler errorHandler_;
   inline static std::atomic<Handle> nextHandle_{1};
 
   Handle generateHandle() { return nextHandle_.fetch_add(1, std::memory_order_relaxed); }
@@ -154,12 +156,14 @@ class Delegate<ReturnType(Args...)> {
   template <typename R = ReturnType>
   auto broadcast(Args... args) -> std::conditional_t<std::is_void_v<R>, void, std::vector<R>> {
     std::vector<CallbackWrapper> snapshot;
+    ErrorHandler handler;
     {
       std::lock_guard<std::mutex> lock(mutex_);
       callbacks_.erase(
           std::remove_if(callbacks_.begin(), callbacks_.end(), [](const CallbackWrapper& cw) { return !cw.isAlive(); }),
           callbacks_.end());
       snapshot = callbacks_;
+      handler = errorHandler_;
     }
 
     if constexpr (std::is_void_v<R>) {
@@ -167,6 +171,7 @@ class Delegate<ReturnType(Args...)> {
         try {
           if (cw.isAlive()) cw.func(args...);
         } catch (...) {
+          if (handler) handler(std::current_exception());
         }
       }
     } else {
@@ -179,6 +184,7 @@ class Delegate<ReturnType(Args...)> {
           else
             results.push_back(R{});
         } catch (...) {
+          if (handler) handler(std::current_exception());
           results.push_back(R{});
         }
       }
@@ -191,12 +197,14 @@ class Delegate<ReturnType(Args...)> {
   Delegate(const Delegate& other) {
     std::lock_guard<std::mutex> lock(other.mutex_);
     callbacks_ = other.callbacks_;
+    errorHandler_ = other.errorHandler_;
   }
 
   Delegate& operator=(const Delegate& other) {
     if (this != &other) {
       std::scoped_lock lock(mutex_, other.mutex_);
       callbacks_ = other.callbacks_;
+      errorHandler_ = other.errorHandler_;
     }
     return *this;
   }
@@ -204,12 +212,14 @@ class Delegate<ReturnType(Args...)> {
   Delegate(Delegate&& other) noexcept {
     std::lock_guard<std::mutex> lock(other.mutex_);
     callbacks_ = std::move(other.callbacks_);
+    errorHandler_ = std::move(other.errorHandler_);
   }
 
   Delegate& operator=(Delegate&& other) noexcept {
     if (this != &other) {
       std::scoped_lock lock(mutex_, other.mutex_);
       callbacks_ = std::move(other.callbacks_);
+      errorHandler_ = std::move(other.errorHandler_);
     }
     return *this;
   }
@@ -221,5 +231,10 @@ class Delegate<ReturnType(Args...)> {
   bool empty() const {
     std::lock_guard<std::mutex> lock(mutex_);
     return callbacks_.empty();
+  }
+
+  void set_error_handler(ErrorHandler handler) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    errorHandler_ = std::move(handler);
   }
 };
