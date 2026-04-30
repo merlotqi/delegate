@@ -30,3 +30,5 @@ Thumbs.db
 *.log
 *.bak
 *.swp
+library_example
+template_example
